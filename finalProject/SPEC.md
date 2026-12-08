@@ -49,6 +49,8 @@ route MUST be the only route that writes to the database, and it MUST NOT call t
 provider.
 - The in-progress draft and the full message history MUST be held in a module-level
 dictionary in ai_service.py, keyed by a session id generated with uuid.uuid4().
+- If the AI service times out, rate-limits, or returns malformed text, the exception must be caught and return an appropriate HTTP error code and error message.
+- User MUST be given the option to cancel, regenerate, or approve a generated AI output before it is saved in the database
 
 ## 3. UI Content & Interface Contract
 - Hero header: The website title (RYTM)
@@ -95,11 +97,8 @@ from each rhythm's to_dict() method.
 reached, the route MUST return 503.
 
 ## 4. Acceptance Checklist
-- [ ] Rhythms coming soon text is gone
-- [ ] Help me button is available when inside rhythm practice
-- [ ] Clicking Help Me sends an AI the current rhythm-id to generate an analysis of how to count the rhythm and displays it to the user
-- [ ] Analysis is saved in the rhythm table
-- [ ] JSON routing endpoints are all correct
+- [ ] Appropriate JSON error codes for AI failures
+- [ ] Accept, Reject, and Regenerate options for AI response saving
 
 ## 5. Audit Protocol
 - Inspect the generated code line by line with `git diff --staged` before committing.
