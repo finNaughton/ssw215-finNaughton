@@ -24,6 +24,31 @@
 - The database MUST be created by db.create_all() inside an app.app_context() block when the server starts.
 - init_seed_data() MUST insert the rhythms from rhythms_seed.json only when the rhythms table is empty, so restarting the server never duplicates rows.
 - Any commit the database refuses MUST be followed by db.session.rollback(), and the route MUST return 400 with a JSON error rather than crashing.
+- Exactly one interactive AI focused endpoint, where the user can chat with a bot who can give assistance with how to count presented rhythms based on the image on screen
+- The API key MUST be read from the environment with os.getenv("OPENAI_API_KEY"). It MUST
+NOT appear in any file that Git tracks.
+- All contact with the AI provider MUST live in a new file, ai_service.py, beside app.py.
+app.py MUST NOT import the openai package.
+- The OpenAI client MUST be created once, when ai_service.py is first imported, and
+reused — not created inside a route or on every request.
+- The extraction MUST use a Pydantic model as the response format, so that the provider
+enforces the shape of the answer. The code MUST NOT inspect the model's reply with
+split(), a regular expression, or json.loads().
+- The request MUST use temperature 0.1 or lower.
+- GITHUB_TOKEN MUST be read from the environment with os.getenv. Like the API key, it
+MUST NOT appear in any file that Git tracks.
+- All GitHub network access MUST live in a new file, github_service.py, beside app.py.
+That file MUST NOT import openai.
+- All contact with the AI provider MUST stay in ai_service.py. That file MUST NOT import
+requests, and MUST NOT know where the text it is given came from.
+- app.py MUST NOT import openai and MUST NOT import requests.
+- The README text MUST be cut to at most 4000 characters before it is sent to the
+provider.
+- A draft MUST NOT be written to the database until the user approves it. The approve
+route MUST be the only route that writes to the database, and it MUST NOT call the
+provider.
+- The in-progress draft and the full message history MUST be held in a module-level
+dictionary in ai_service.py, keyed by a session id generated with uuid.uuid4().
 
 ## 3. UI Content & Interface Contract
 - Hero header: The website title (RYTM)
@@ -60,12 +85,21 @@ shows whatever the file currently contains.
 - The page MUST still be rendered by Jinja from templates/index.html, with the rhythm list coming from a database query.
 - GET /api/rhythm MUST return every rhythm as a JSON array with status code 200, built
 from each rhythm's to_dict() method.
+- MUST NOT have 'rhythms coming soon' in practice rhythms menu anymore
+- When in rhythm practice, MUST have an interactable button with text 'Help Me'.
+- POST /api/ai/counting MUST accept a JSON body with the rhythm-id sent by the browser for the AI to analyze
+- The extraction MUST produce a brief summary instructing the user how to calculate the analyzed rhythm.
+- The analysis MUST be stored in the same table as the rhythms
+- A successful smart create MUST return the analysis as JSON with status code 201.
+- If the model refuses the request, the route MUST return 422. If the provider cannot be
+reached, the route MUST return 503.
 
 ## 4. Acceptance Checklist
-- [ ] Starting the server creates instance/portfolio.db, and the page shows the rhythms that were in rhythms_seed.json.
-- [ ] Restarting the server does not duplicate any rhythm.
-- [ ] Opening http://127.0.0.1:5000/api/rhythms in the browser shows the rhythms as JSON.
-- [ ] instance/ and *.db are ignored by Git and do not appear in git status.
+- [ ] Rhythms coming soon text is gone
+- [ ] Help me button is available when inside rhythm practice
+- [ ] Clicking Help Me sends an AI the current rhythm-id to generate an analysis of how to count the rhythm and displays it to the user
+- [ ] Analysis is saved in the rhythm table
+- [ ] JSON routing endpoints are all correct
 
 ## 5. Audit Protocol
 - Inspect the generated code line by line with `git diff --staged` before committing.
