@@ -51,6 +51,7 @@ provider.
 dictionary in ai_service.py, keyed by a session id generated with uuid.uuid4().
 - If the AI service times out, rate-limits, or returns malformed text, the exception must be caught and return an appropriate HTTP error code and error message.
 - User MUST be given the option to cancel, regenerate, or approve a generated AI output before it is saved in the database
+- When selecting 'Help Me' on a rhythm that has a saved analysis already, the saved analysis MUST be displayed and give the user the option to once again reject, save, or regenerate.
 
 ## 3. UI Content & Interface Contract
 - Hero header: The website title (RYTM)
@@ -97,8 +98,9 @@ from each rhythm's to_dict() method.
 reached, the route MUST return 503.
 
 ## 4. Acceptance Checklist
-- [ ] Appropriate JSON error codes for AI failures
-- [ ] Accept, Reject, and Regenerate options for AI response saving
+- [X] Appropriate JSON error codes for AI failures
+- [X] Accept, Reject, and Regenerate options for AI response saving
+- [ ]
 
 ## 5. Audit Protocol
 - Inspect the generated code line by line with `git diff --staged` before committing.
