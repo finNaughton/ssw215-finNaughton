@@ -98,9 +98,27 @@ def get_rhythms():
 @app.post("/api/ai/counting")
 def count_rhythm():
     payload = request.get_json(silent=True)
-    rhythm_id = payload.get("rhythm_id") if isinstance(payload, dict) else None
+    if not isinstance(payload, dict):
+        return jsonify({"error": "A JSON request body is required."}), 400
+
+    action = payload.get("action", "generate")
+    session_id = payload.get("session_id")
+    if action == "cancel":
+        if not isinstance(session_id, str):
+            return jsonify({"error": "A valid session_id is required."}), 400
+        if ai_service.get_counting_draft(session_id) is None:
+            return jsonify({"error": "Counting draft not found."}), 404
+        ai_service.discard_counting_draft(session_id)
+        return jsonify({"cancelled": True}), 200
+    if not isinstance(action, str) or action not in {"generate", "regenerate"}:
+        return jsonify({"error": "Action must be generate, regenerate, or cancel."}), 400
+
+    rhythm_id = payload.get("rhythm_id")
     if isinstance(rhythm_id, bool) or not isinstance(rhythm_id, int):
         return jsonify({"error": "A valid rhythm_id is required."}), 400
+
+    if action == "regenerate" and not isinstance(session_id, str):
+        return jsonify({"error": "A valid session_id is required to regenerate."}), 400
 
     rhythm = db.session.get(Rhythm, rhythm_id)
     if rhythm is None:
@@ -119,23 +137,87 @@ def count_rhythm():
         return jsonify({"error": "The rhythm image is unavailable."}), 404
 
     try:
-        result = ai_service.analyze_rhythm_counting(
-            rhythm.title, rhythm.beats, image_data
-        )
+        if action == "generate" and rhythm.analysis:
+            draft_session_id, result = ai_service.load_saved_counting_draft(
+                rhythm.id,
+                rhythm.title,
+                rhythm.beats,
+                image_data,
+                rhythm.analysis,
+            )
+            is_saved = True
+        else:
+            draft_session_id, result = ai_service.generate_counting_draft(
+                rhythm.id,
+                rhythm.title,
+                rhythm.beats,
+                image_data,
+                session_id if action == "regenerate" else None,
+            )
+            is_saved = False
     except ai_service.ModelRefusalError:
         return jsonify(
             {"error": "The AI could not provide counting help for this rhythm."}
         ), 422
     except ai_service.ProviderUnavailableError:
         return jsonify({"error": "The AI service is temporarily unavailable."}), 503
+    except ai_service.MalformedResponseError:
+        return jsonify({"error": "The AI returned malformed counting guidance."}), 502
+    except ai_service.DraftNotFoundError:
+        return jsonify({"error": "Counting draft not found for this rhythm."}), 404
 
-    rhythm.analysis = result.summary
+    status = 200 if is_saved else (201 if action == "generate" else 200)
+    return jsonify(
+        {
+            "session_id": draft_session_id,
+            "rhythm_id": rhythm.id,
+            "analysis": result.summary,
+            "is_saved": is_saved,
+        }
+    ), status
+
+
+@app.post("/api/ai/counting/approve")
+def approve_counting():
+    payload = request.get_json(silent=True)
+    session_id = payload.get("session_id") if isinstance(payload, dict) else None
+    if not isinstance(session_id, str):
+        return jsonify({"error": "A valid session_id is required."}), 400
+    decision = payload.get("decision", "save") if isinstance(payload, dict) else None
+    if not isinstance(decision, str) or decision not in {"save", "reject"}:
+        return jsonify({"error": "Decision must be save or reject."}), 400
+
+    draft = ai_service.get_counting_draft(session_id)
+    if draft is None:
+        return jsonify({"error": "Counting draft not found."}), 404
+
+    rhythm = db.session.get(Rhythm, draft["rhythm_id"])
+    if rhythm is None:
+        ai_service.discard_counting_draft(session_id)
+        return jsonify({"error": "Rhythm not found."}), 404
+
+    if decision == "reject":
+        if draft.get("is_saved"):
+            rhythm.analysis = None
+            try:
+                db.session.commit()
+            except SQLAlchemyError:
+                db.session.rollback()
+                return jsonify({"error": "Could not reject the saved analysis."}), 400
+
+        ai_service.discard_counting_draft(session_id)
+        return jsonify(
+            {"rhythm_id": rhythm.id, "analysis": rhythm.analysis, "rejected": True}
+        ), 200
+
+    rhythm.analysis = draft["draft"].summary
     try:
         db.session.commit()
     except SQLAlchemyError:
         db.session.rollback()
         return jsonify({"error": "Could not save the rhythm analysis."}), 400
 
+    ai_service.discard_counting_draft(session_id)
     return jsonify({"rhythm_id": rhythm.id, "analysis": rhythm.analysis}), 201
 
 

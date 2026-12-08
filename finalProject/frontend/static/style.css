@@ -286,6 +286,23 @@ h2 {
   white-space: pre-wrap;
 }
 
+.ai-help-status {
+  margin: 1rem 0 0;
+  color: var(--dark-gray);
+}
+
+.ai-draft-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 0.75rem;
+  margin-top: 1rem;
+}
+
+.ai-draft-actions .action-button {
+  min-width: 8rem;
+}
+
 .rhythm-library {
   margin-top: 2rem;
   padding-top: 2rem;
@@ -369,5 +386,9 @@ h2 {
   .help-button {
     margin-top: 0.75rem;
     margin-left: 0;
+  }
+
+  .ai-draft-actions {
+    flex-direction: column;
   }
 }

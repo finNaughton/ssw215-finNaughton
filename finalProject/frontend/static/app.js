@@ -10,6 +10,11 @@ const practiceFeedback = document.querySelector("#practice-feedback");
 const startPracticeButton = document.querySelector("#start-practice");
 const helpRhythmButton = document.querySelector("#help-rhythm");
 const aiHelp = document.querySelector("#ai-help");
+const aiHelpStatus = document.querySelector("#ai-help-status");
+const aiDraftActions = document.querySelector("#ai-draft-actions");
+const approveAiDraftButton = document.querySelector("#approve-ai-draft");
+const rejectAiDraftButton = document.querySelector("#reject-ai-draft");
+const regenerateAiDraftButton = document.querySelector("#regenerate-ai-draft");
 
 const BEAT_INTERVAL = 0.5;
 const COUNT_IN_BEATS = 4;
@@ -27,6 +32,23 @@ let startTimer = null;
 let missTimer = null;
 let stopTimer = null;
 let aiRequestId = 0;
+let currentAiDraftSessionId = null;
+let currentAiDraftText = "";
+let currentAiDraftWasSaved = false;
+let currentSavedAnalysis = "";
+
+async function postJson(url, payload) {
+  const response = await fetch(url, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+  const result = await response.json();
+  if (!response.ok) {
+    throw new Error(result.error || "The request could not be completed.");
+  }
+  return result;
+}
 
 function closeSections() {
   contentSections.forEach((section) => {
@@ -61,6 +83,19 @@ function stopMetronome() {
 function resetPractice() {
   sessionId += 1;
   aiRequestId += 1;
+  if (currentAiDraftSessionId) {
+    postJson("/api/ai/counting", {
+      action: "cancel",
+      session_id: currentAiDraftSessionId,
+    }).catch((error) => console.error("Could not discard the AI draft:", error));
+  }
+  currentAiDraftSessionId = null;
+  currentAiDraftText = "";
+  currentAiDraftWasSaved = false;
+  currentSavedAnalysis = "";
+  aiDraftActions.querySelectorAll("button").forEach((button) => {
+    button.disabled = false;
+  });
   window.clearTimeout(startTimer);
   window.clearTimeout(missTimer);
   window.clearTimeout(stopTimer);
@@ -73,7 +108,10 @@ function resetPractice() {
   noteTimes = [];
   startPracticeButton.disabled = false;
   helpRhythmButton.disabled = false;
+  helpRhythmButton.hidden = false;
+  aiDraftActions.classList.add("is-hidden");
   practiceStatus.textContent = "Choose Practice to begin.";
+  aiHelpStatus.textContent = "";
   aiHelp.textContent = "";
 }
 
@@ -94,6 +132,7 @@ function openPractice(card) {
   practiceImage.src = selectedRhythm.ref;
   practiceImage.alt = selectedRhythm.title;
   practiceFeedback.textContent = "";
+  aiHelpStatus.textContent = "";
   aiHelp.textContent = "";
   helpRhythmButton.disabled = false;
   practicePanel.hidden = false;
@@ -160,24 +199,36 @@ async function requestRhythmHelp() {
 
   helpRhythmButton.disabled = true;
   const requestId = ++aiRequestId;
-  aiHelp.textContent = "Analyzing this rhythm...";
+  aiHelpStatus.textContent = "Analyzing this rhythm...";
   try {
-    const response = await fetch("/api/ai/counting", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ rhythm_id: Number(selectedRhythm.id) }),
+    const result = await postJson("/api/ai/counting", {
+      action: "generate",
+      rhythm_id: Number(selectedRhythm.id),
     });
-    const result = await response.json();
-    if (!response.ok) {
-      throw new Error(result.error || "Could not get counting help. Please try again.");
+    if (requestId !== aiRequestId) {
+      postJson("/api/ai/counting", {
+        action: "cancel",
+        session_id: result.session_id,
+      }).catch((error) => console.error("Could not discard the AI draft:", error));
+      return;
     }
 
-    if (requestId === aiRequestId) {
-      aiHelp.textContent = result.analysis;
-    }
+    currentAiDraftSessionId = result.session_id;
+    currentAiDraftText = result.analysis;
+    currentAiDraftWasSaved = result.is_saved;
+    currentSavedAnalysis = result.is_saved ? result.analysis : "";
+    aiDraftActions.querySelectorAll("button").forEach((button) => {
+      button.disabled = false;
+    });
+    aiHelp.textContent = result.analysis;
+    aiHelpStatus.textContent = result.is_saved
+      ? "Saved counting guidance. Save, reject, or regenerate it."
+      : "Review this suggestion before saving.";
+    helpRhythmButton.hidden = true;
+    aiDraftActions.classList.remove("is-hidden");
   } catch (error) {
     if (requestId === aiRequestId) {
-      aiHelp.textContent =
+      aiHelpStatus.textContent =
         error instanceof Error
           ? error.message
           : "Could not get counting help. Please try again.";
@@ -185,6 +236,99 @@ async function requestRhythmHelp() {
   } finally {
     if (requestId === aiRequestId) {
       helpRhythmButton.disabled = false;
+    }
+  }
+}
+
+async function handleAiDraftAction(action) {
+  const draftSessionId = currentAiDraftSessionId;
+  if (!draftSessionId) {
+    return;
+  }
+
+  const draftWasSaved = currentAiDraftWasSaved;
+  const actionButtons = aiDraftActions.querySelectorAll("button");
+  actionButtons.forEach((button) => {
+    button.disabled = true;
+  });
+  const requestId = ++aiRequestId;
+  aiHelpStatus.textContent =
+    action === "regenerate"
+      ? "Regenerating suggestion..."
+      : action === "save"
+        ? "Saving suggestion..."
+        : "Rejecting suggestion...";
+
+  try {
+    let result;
+    if (action === "save") {
+      result = await postJson("/api/ai/counting/approve", {
+        session_id: draftSessionId,
+      });
+    } else if (action === "reject" && draftWasSaved) {
+      result = await postJson("/api/ai/counting/approve", {
+        session_id: draftSessionId,
+        decision: "reject",
+      });
+    } else {
+      result = await postJson("/api/ai/counting", {
+        action: action === "reject" ? "cancel" : action,
+        session_id: draftSessionId,
+        rhythm_id: Number(selectedRhythm.id),
+      });
+    }
+
+    if (requestId !== aiRequestId) {
+      if (action === "regenerate") {
+        postJson("/api/ai/counting", {
+          action: "cancel",
+          session_id: draftSessionId,
+        }).catch((error) => console.error("Could not discard the AI draft:", error));
+      }
+      return;
+    }
+
+    if (action === "regenerate") {
+      currentAiDraftText = result.analysis;
+      currentAiDraftWasSaved = result.is_saved;
+      aiHelp.textContent = result.analysis;
+      aiHelpStatus.textContent = "Review this suggestion before saving.";
+    } else {
+      currentAiDraftSessionId = null;
+      currentAiDraftWasSaved = false;
+      actionButtons.forEach((button) => {
+        button.disabled = false;
+      });
+      aiDraftActions.classList.add("is-hidden");
+      helpRhythmButton.hidden = false;
+      if (action === "save") {
+        aiHelp.textContent = result.analysis;
+        currentSavedAnalysis = result.analysis;
+        aiHelpStatus.textContent = "Counting guidance saved.";
+      } else {
+        currentSavedAnalysis = draftWasSaved
+          ? result.analysis || ""
+          : currentSavedAnalysis;
+        aiHelp.textContent = currentSavedAnalysis;
+        currentAiDraftText = "";
+        aiHelpStatus.textContent = currentSavedAnalysis
+          ? "Suggestion rejected. The previously saved guidance is unchanged."
+          : "Counting guidance rejected.";
+      }
+    }
+  } catch (error) {
+    if (requestId === aiRequestId) {
+      aiHelp.textContent = currentAiDraftText;
+      aiHelpStatus.textContent =
+        error instanceof Error
+          ? error.message
+          : "Could not update the counting suggestion.";
+    }
+  } finally {
+    if (requestId === aiRequestId && currentAiDraftSessionId === draftSessionId) {
+      actionButtons.forEach((button) => {
+        button.disabled = false;
+      });
     }
   }
 }
@@ -314,5 +458,8 @@ rhythmFilter.addEventListener("input", () => {
 
 startPracticeButton.addEventListener("click", beginPractice);
 helpRhythmButton.addEventListener("click", requestRhythmHelp);
+approveAiDraftButton.addEventListener("click", () => handleAiDraftAction("save"));
+rejectAiDraftButton.addEventListener("click", () => handleAiDraftAction("reject"));
+regenerateAiDraftButton.addEventListener("click", () => handleAiDraftAction("regenerate"));
 closePracticeButton.addEventListener("click", closePractice);
 document.addEventListener("keydown", handlePracticeKeydown);
