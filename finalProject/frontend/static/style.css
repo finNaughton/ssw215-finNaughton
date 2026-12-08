@@ -275,6 +275,17 @@ h2 {
   margin-top: 0;
 }
 
+.help-button {
+  margin-left: 0.75rem;
+}
+
+.ai-help {
+  max-width: 38rem;
+  margin: 1rem auto 0;
+  text-align: left;
+  white-space: pre-wrap;
+}
+
 .rhythm-library {
   margin-top: 2rem;
   padding-top: 2rem;
@@ -292,12 +303,6 @@ h2 {
 
 .content-section .section-kicker {
   color: var(--mid-gray);
-}
-
-.coming-soon {
-  margin: 1.5rem 0 0;
-  font-size: 1.75rem;
-  font-weight: 700;
 }
 
 .steps {
@@ -359,5 +364,10 @@ h2 {
 
   .rhythm-grid {
     grid-template-columns: 1fr;
+  }
+
+  .help-button {
+    margin-top: 0.75rem;
+    margin-left: 0;
   }
 }

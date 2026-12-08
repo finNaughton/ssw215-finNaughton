@@ -8,6 +8,8 @@ const practiceImage = document.querySelector("#practice-image");
 const practiceStatus = document.querySelector("#practice-status");
 const practiceFeedback = document.querySelector("#practice-feedback");
 const startPracticeButton = document.querySelector("#start-practice");
+const helpRhythmButton = document.querySelector("#help-rhythm");
+const aiHelp = document.querySelector("#ai-help");
 
 const BEAT_INTERVAL = 0.5;
 const COUNT_IN_BEATS = 4;
@@ -24,6 +26,7 @@ let sessionId = 0;
 let startTimer = null;
 let missTimer = null;
 let stopTimer = null;
+let aiRequestId = 0;
 
 function closeSections() {
   contentSections.forEach((section) => {
@@ -57,6 +60,7 @@ function stopMetronome() {
 
 function resetPractice() {
   sessionId += 1;
+  aiRequestId += 1;
   window.clearTimeout(startTimer);
   window.clearTimeout(missTimer);
   window.clearTimeout(stopTimer);
@@ -68,7 +72,9 @@ function resetPractice() {
   nextNoteIndex = 0;
   noteTimes = [];
   startPracticeButton.disabled = false;
+  helpRhythmButton.disabled = false;
   practiceStatus.textContent = "Choose Practice to begin.";
+  aiHelp.textContent = "";
 }
 
 function closePractice() {
@@ -80,6 +86,7 @@ function closePractice() {
 function openPractice(card) {
   resetPractice();
   selectedRhythm = {
+    id: card.dataset.rhythmId,
     title: card.dataset.rhythmTitle,
     ref: card.dataset.rhythmRef,
     beats: JSON.parse(card.dataset.rhythmBeats),
@@ -87,6 +94,8 @@ function openPractice(card) {
   practiceImage.src = selectedRhythm.ref;
   practiceImage.alt = selectedRhythm.title;
   practiceFeedback.textContent = "";
+  aiHelp.textContent = "";
+  helpRhythmButton.disabled = false;
   practicePanel.hidden = false;
   practicePanel.classList.remove("is-hidden");
   practicePanel.scrollIntoView({ behavior: "smooth", block: "start" });
@@ -142,6 +151,42 @@ function finishPractice() {
   }, Math.max(100, finalNoteRemaining + 100));
   practiceStatus.textContent = "Practice complete.";
   startPracticeButton.disabled = false;
+}
+
+async function requestRhythmHelp() {
+  if (!selectedRhythm || helpRhythmButton.disabled) {
+    return;
+  }
+
+  helpRhythmButton.disabled = true;
+  const requestId = ++aiRequestId;
+  aiHelp.textContent = "Analyzing this rhythm...";
+  try {
+    const response = await fetch("/api/ai/counting", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ rhythm_id: Number(selectedRhythm.id) }),
+    });
+    const result = await response.json();
+    if (!response.ok) {
+      throw new Error(result.error || "Could not get counting help. Please try again.");
+    }
+
+    if (requestId === aiRequestId) {
+      aiHelp.textContent = result.analysis;
+    }
+  } catch (error) {
+    if (requestId === aiRequestId) {
+      aiHelp.textContent =
+        error instanceof Error
+          ? error.message
+          : "Could not get counting help. Please try again.";
+    }
+  } finally {
+    if (requestId === aiRequestId) {
+      helpRhythmButton.disabled = false;
+    }
+  }
 }
 
 function handlePracticeKeydown(event) {
@@ -268,5 +313,6 @@ rhythmFilter.addEventListener("input", () => {
 });
 
 startPracticeButton.addEventListener("click", beginPractice);
+helpRhythmButton.addEventListener("click", requestRhythmHelp);
 closePracticeButton.addEventListener("click", closePractice);
 document.addEventListener("keydown", handlePracticeKeydown);
